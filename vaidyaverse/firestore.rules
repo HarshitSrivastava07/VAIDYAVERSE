@@ -1,0 +1,352 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================
+    // HELPER FUNCTIONS
+    // =========================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && request.auth.token.role == 'admin';
+    }
+
+    function isVerifiedStudent() {
+      return isAuthenticated() && request.auth.token.role == 'student' && request.auth.token.verified == true;
+    }
+
+    function isVerifiedDoctor() {
+      return isAuthenticated() && request.auth.token.role == 'doctor' && request.auth.token.verified == true;
+    }
+
+    function isVerifiedUser() {
+      return isVerifiedStudent() || isVerifiedDoctor();
+    }
+
+    function isPremiumUser() {
+      return isAuthenticated() && request.auth.token.premium == true;
+    }
+
+    function isNotDeleted(data) {
+      return data.isDeleted == false || data.isDeleted == null;
+    }
+
+    function isNotHidden(data) {
+      return data.isHidden == false || data.isHidden == null;
+    }
+
+    // =========================================================
+    // USERS COLLECTION
+    // =========================================================
+
+    match /users/{userId} {
+      // Users can read their own document
+      allow read: if isOwner(userId);
+
+      // Admin can read any user
+      allow read: if isAdmin();
+
+      // Verified users can read basic profile info of other verified users
+      // (used for search, follow display, etc.)
+      allow read: if isVerifiedUser() && resource.data.isDeleted == false;
+
+      // NO direct client writes — all writes via Cloud Functions
+      allow write: if false;
+    }
+
+    // =========================================================
+    // STUDENT PROFILES
+    // =========================================================
+
+    match /studentProfiles/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if false; // Cloud Functions only
+    }
+
+    // =========================================================
+    // DOCTOR PROFILES
+    // =========================================================
+
+    match /doctorProfiles/{userId} {
+      // Own profile
+      allow read: if isOwner(userId);
+      // Admin can read all
+      allow read: if isAdmin();
+      // Verified users can read basic doctor profile (for feed, search)
+      allow read: if isVerifiedUser() &&
+        resource.data != null &&
+        resource.data.isVerified == true;
+      // No direct writes
+      allow write: if false;
+    }
+
+    // =========================================================
+    // POSTS
+    // =========================================================
+
+    match /posts/{postId} {
+      // Verified users can read non-hidden, non-deleted posts
+      allow read: if isVerifiedUser() &&
+        resource.data.isHidden == false &&
+        resource.data.deletedAt == null;
+
+      // Admin can read all posts
+      allow read: if isAdmin();
+
+      // No direct writes — all via Cloud Functions
+      allow write: if false;
+    }
+
+    // =========================================================
+    // POST INTERACTIONS (likes, saves)
+    // =========================================================
+
+    match /postInteractions/{interactionId} {
+      // Users can read their own interactions
+      allow read: if isAuthenticated() &&
+        interactionId.matches(request.auth.uid + '_.*');
+      // Admin can read all
+      allow read: if isAdmin();
+      // No direct writes
+      allow write: if false;
+    }
+
+    // =========================================================
+    // COMMENTS
+    // =========================================================
+
+    match /comments/{commentId} {
+      // Verified users can read non-hidden comments
+      allow read: if isVerifiedUser() && resource.data.isHidden == false;
+      // Admin can read all
+      allow read: if isAdmin();
+      // No direct writes
+      allow write: if false;
+    }
+
+    // =========================================================
+    // CHATS - HIGHLY RESTRICTED
+    // =========================================================
+
+    match /chats/{chatId} {
+      // Only participants can read chat metadata
+      allow read: if isAuthenticated() &&
+        request.auth.uid in resource.data.participantIds;
+      // Admin can read all chats (for moderation)
+      allow read: if isAdmin();
+      // No direct writes
+      allow write: if false;
+    }
+
+    match /chats/{chatId}/messages/{messageId} {
+      // Only participants can read messages
+      allow read: if isAuthenticated() &&
+        request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+      // Admin can read all messages
+      allow read: if isAdmin();
+      // No direct writes
+      allow write: if false;
+    }
+
+    // =========================================================
+    // FOLLOWS
+    // =========================================================
+
+    match /follows/{followId} {
+      // Authenticated users can read follow relationships
+      allow read: if isAuthenticated();
+      // No direct writes
+      allow write: if false;
+    }
+
+    // =========================================================
+    // QUIZ QUESTIONS
+    // =========================================================
+
+    match /quizQuestions/{questionId} {
+      // Only verified users can read approved questions
+      allow read: if isVerifiedUser() && resource.data.isApproved == true;
+      // Admin can read all
+      allow read: if isAdmin();
+      // No direct writes
+      allow write: if false;
+    }
+
+    // =========================================================
+    // DAILY QUIZ SESSIONS
+    // =========================================================
+
+    match /dailyQuizSessions/{sessionId} {
+      // Users can read their own sessions only
+      allow read: if isAuthenticated() &&
+        sessionId.matches(request.auth.uid + '_.*');
+      // Admin can read all
+      allow read: if isAdmin();
+      // No direct writes
+      allow write: if false;
+    }
+
+    // =========================================================
+    // STREAKS
+    // =========================================================
+
+    match /streaks/{userId} {
+      // Users can read their own streak
+      allow read: if isOwner(userId);
+      // Verified users can read others' streak (for leaderboard display)
+      allow read: if isVerifiedUser();
+      // Admin can read all
+      allow read: if isAdmin();
+      // No direct writes
+      allow write: if false;
+    }
+
+    // =========================================================
+    // PAYMENTS - HIGHLY RESTRICTED
+    // =========================================================
+
+    match /payments/{paymentId} {
+      // Users can read their own payment records
+      allow read: if isAuthenticated() &&
+        resource.data.userId == request.auth.uid;
+      // Admin can read all
+      allow read: if isAdmin();
+      // NO writes from client EVER
+      allow write: if false;
+    }
+
+    // =========================================================
+    // BOOSTS
+    // =========================================================
+
+    match /boosts/{boostId} {
+      // Doctor can read their own boost
+      allow read: if isAuthenticated() &&
+        resource.data.doctorId == request.auth.uid;
+      // Admin can read all
+      allow read: if isAdmin();
+      // No direct writes
+      allow write: if false;
+    }
+
+    // =========================================================
+    // REPORTS
+    // =========================================================
+
+    match /reports/{reportId} {
+      // Users can read their own submitted reports
+      allow read: if isAuthenticated() &&
+        resource.data.reportedByUserId == request.auth.uid;
+      // Admin can read all
+      allow read: if isAdmin();
+      // No direct writes
+      allow write: if false;
+    }
+
+    // =========================================================
+    // NOTIFICATIONS
+    // =========================================================
+
+    match /notifications/{userId}/items/{notificationId} {
+      // Users can read their own notifications
+      allow read: if isOwner(userId);
+      // Users can mark their own notifications as read
+      // (limited update via Cloud Function)
+      allow write: if false; // Only via Cloud Functions
+    }
+
+    // =========================================================
+    // AUDIT LOGS - IMMUTABLE
+    // =========================================================
+
+    match /auditLogs/{logId} {
+      // Admin read only
+      allow read: if isAdmin();
+      // ABSOLUTELY NO WRITES from client
+      // ABSOLUTELY NO UPDATES
+      // ABSOLUTELY NO DELETES
+      allow write: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // =========================================================
+    // DELETION REQUESTS
+    // =========================================================
+
+    match /deletionRequests/{requestId} {
+      // Users can read their own requests
+      allow read: if isAuthenticated() &&
+        resource.data.userId == request.auth.uid;
+      // Admin can read all
+      allow read: if isAdmin();
+      // No direct writes
+      allow write: if false;
+    }
+
+    // =========================================================
+    // DOCTOR QUALITY SCORES - ADMIN ONLY
+    // =========================================================
+
+    match /doctorQualityScores/{doctorId} {
+      // Admin only — NEVER visible to doctors or students
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // =========================================================
+    // ADMIN SESSIONS - ADMIN ONLY
+    // =========================================================
+
+    match /adminSessions/{sessionId} {
+      allow read: if isAdmin() &&
+        resource.data.adminId == request.auth.uid;
+      allow write: if false; // Cloud Functions only
+    }
+
+    // =========================================================
+    // APP CONFIG - READ FOR EMERGENCY LOCK CHECK
+    // =========================================================
+
+    match /appConfig/{configId} {
+      // All authenticated users can read config (for emergency lock check)
+      allow read: if isAuthenticated();
+      // Admin write via Cloud Functions only
+      allow write: if false;
+    }
+
+    // =========================================================
+    // APP ANALYTICS - ADMIN ONLY
+    // =========================================================
+
+    match /appAnalytics/{analyticsId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // =========================================================
+    // TRAINING DATA - ADMIN ONLY (anonymized)
+    // =========================================================
+
+    match /trainingData/{collection}/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // =========================================================
+    // DEFAULT DENY ALL
+    // =========================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

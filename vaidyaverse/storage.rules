@@ -1,0 +1,157 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return request.auth != null && request.auth.token.role == 'admin';
+    }
+
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function isVerifiedUser() {
+      return request.auth != null &&
+        (request.auth.token.verified == true);
+    }
+
+    function isChatParticipant(chatId) {
+      return isAuthenticated() &&
+        request.auth.uid in firestore.get(
+          /databases/(default)/documents/chats/$(chatId)
+        ).data.participantIds;
+    }
+
+    function isValidImageType() {
+      return request.resource.contentType.matches('image/.*');
+    }
+
+    function isValidDocType() {
+      return request.resource.contentType.matches('image/.*') ||
+             request.resource.contentType == 'application/pdf';
+    }
+
+    function isValidVideoType() {
+      return request.resource.contentType.matches('video/.*');
+    }
+
+    function isUnder5MB() {
+      return request.resource.size <= 5 * 1024 * 1024;
+    }
+
+    function isUnder10MB() {
+      return request.resource.size <= 10 * 1024 * 1024;
+    }
+
+    function isUnder100MB() {
+      return request.resource.size <= 100 * 1024 * 1024;
+    }
+
+    // =========================================================
+    // PROFILE PHOTOS
+    // profilePhotos/{userId}/photo.jpg
+    // =========================================================
+
+    match /profilePhotos/{userId}/{fileName} {
+      // Owner can upload their own profile photo
+      allow write: if isOwner(userId) &&
+        isValidImageType() &&
+        isUnder5MB();
+
+      // Authenticated users can read profile photos
+      // (served via signed URLs in production, but rules allow auth reads)
+      allow read: if isAuthenticated();
+    }
+
+    // =========================================================
+    // STUDENT VERIFICATION DOCUMENTS — ADMIN ONLY READ
+    // verificationDocs/students/{userId}/{fileName}
+    // =========================================================
+
+    match /verificationDocs/students/{userId}/{fileName} {
+      // Student can upload their own documents
+      allow write: if isOwner(userId) &&
+        isValidDocType() &&
+        isUnder10MB();
+
+      // ONLY ADMIN CAN READ — never direct student-to-student or public
+      allow read: if isAdmin();
+    }
+
+    // =========================================================
+    // DOCTOR VERIFICATION DOCUMENTS — ADMIN ONLY READ
+    // verificationDocs/doctors/{userId}/{fileName}
+    // =========================================================
+
+    match /verificationDocs/doctors/{userId}/{fileName} {
+      // Doctor can upload their own documents
+      allow write: if isOwner(userId) &&
+        isValidDocType() &&
+        isUnder10MB();
+
+      // ONLY ADMIN CAN READ
+      allow read: if isAdmin();
+    }
+
+    // =========================================================
+    // POST MEDIA — DOCTOR WRITE, VERIFIED USER READ
+    // postMedia/{postId}/{fileName}
+    // =========================================================
+
+    match /postMedia/{postId}/{fileName} {
+      // Cloud Functions handle uploads (not direct client uploads for posts)
+      // However, doctor can upload directly for the media portion:
+      allow write: if request.auth != null &&
+        request.auth.token.role == 'doctor' &&
+        request.auth.token.verified == true &&
+        (isValidImageType() || isValidVideoType()) &&
+        isUnder100MB();
+
+      // Post media is served by signed URLs from Cloud Functions only.
+      allow read: if false;
+    }
+
+    // =========================================================
+    // CHAT MEDIA — PARTICIPANTS ONLY
+    // chatMedia/{chatId}/{messageId}/{fileName}
+    // =========================================================
+
+    match /chatMedia/{chatId}/{messageId}/{fileName} {
+      // Premium chat participants can upload private message media.
+      allow write: if request.auth != null &&
+        isChatParticipant(chatId) &&
+        request.auth.token.premium == true &&
+        (isValidImageType() || request.resource.contentType == 'application/pdf') &&
+        isUnder10MB();
+
+      // Only chat participants or admin can read private message media.
+      allow read: if isChatParticipant(chatId) || isAdmin();
+    }
+
+    // =========================================================
+    // QUIZ MEDIA
+    // quizMedia/{questionId}/{fileName}
+    // =========================================================
+
+    match /quizMedia/{questionId}/{fileName} {
+      // Only Cloud Functions / admin can write
+      allow write: if isAdmin();
+      // Verified users can read
+      allow read: if isVerifiedUser();
+    }
+
+    // =========================================================
+    // DEFAULT DENY ALL
+    // =========================================================
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

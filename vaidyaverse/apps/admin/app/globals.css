@@ -1,0 +1,80 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-primary: #050D1A;
+  --bg-surface: #0A1628;
+  --bg-elevated: #0F2040;
+  --accent-teal: #0FFCBE;
+  --accent-emerald: #00E676;
+  --premium-start: #7C4DFF;
+  --premium-end: #448AFF;
+  --text-primary: #FFFFFF;
+  --text-secondary: #94A3B8;
+  --text-tertiary: #475569;
+  --error: #FF5252;
+  --warning: #FFB300;
+  --success: #00E676;
+  --border: rgba(255, 255, 255, 0.10);
+  --divider: rgba(255, 255, 255, 0.08);
+  --glass-bg: rgba(255, 255, 255, 0.05);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: Sora, Inter, "Segoe UI", Arial, sans-serif;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg-surface); }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+
+/* Glassmorphism */
+.glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border);
+}
+
+/* Premium gradient */
+.premium-gradient {
+  background: linear-gradient(135deg, var(--premium-start), var(--premium-end));
+}
+
+/* Teal gradient */
+.teal-gradient {
+  background: linear-gradient(135deg, var(--accent-teal), var(--accent-emerald));
+}
+
+/* Status badges */
+.status-pending { color: var(--warning); background: rgba(255,179,0,0.1); }
+.status-approved { color: var(--success); background: rgba(0,230,118,0.1); }
+.status-rejected { color: var(--error); background: rgba(255,82,82,0.1); }
+.status-active { color: var(--accent-teal); background: rgba(15,252,190,0.1); }
+.status-locked { color: var(--text-secondary); background: rgba(148,163,184,0.1); }
+
+/* Emergency lock mode */
+.emergency-active {
+  animation: emergencyPulse 2s ease-in-out infinite;
+}
+
+@keyframes emergencyPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 82, 82, 0.4); }
+  50% { box-shadow: 0 0 0 12px rgba(255, 82, 82, 0); }
+}

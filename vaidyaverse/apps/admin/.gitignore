@@ -1,0 +1,8 @@
+.env
+.env.local
+.env.*.local
+admin-dev.out.log
+admin-dev.err.log
+.next/
+node_modules/
+.data/
